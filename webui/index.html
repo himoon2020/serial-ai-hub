@@ -1,0 +1,1041 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Serial AI Hub — 多串口路由与人机协同控制台</title>
+  <style>
+    :root {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --panel-2: #1c2533;
+      --border: #2a3648;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+      --purple: #a855f7;
+      --cyan: #06b6d4;
+      --mono: Consolas, "Cascadia Mono", "JetBrains Mono", Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 13px;
+    }
+    button, input, select {
+      font-family: inherit; font-size: 12px; color: var(--text);
+    }
+    .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+    /* Top Header */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    .brand-badge {
+      font-size: 11px; padding: 2px 7px; border-radius: 999px;
+      background: rgba(59,130,246,.18); color: #93c5fd; border: 1px solid rgba(59,130,246,.4);
+      font-weight: 600;
+    }
+    .sse-pill {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(34,197,94,.15); color: #86efac; border: 1px solid rgba(34,197,94,.35);
+    }
+    .sse-pill.off {
+      background: rgba(239,68,68,.15); color: #fca5a5; border-color: rgba(239,68,68,.35);
+    }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+      transition: background .15s, border-color .15s;
+    }
+    .btn:hover { background: #243043; border-color: #3f516c; }
+    .btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    .btn.primary:hover { background: #1d4ed8; }
+    .btn.success { background: rgba(34,197,94,.18); border-color: rgba(34,197,94,.45); color: #86efac; }
+    .btn.success:hover { background: rgba(34,197,94,.28); }
+    .btn.warn { background: rgba(234,179,8,.16); border-color: rgba(234,179,8,.45); color: #fde047; }
+    .btn.warn:hover { background: rgba(234,179,8,.26); }
+    .btn.danger { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.5); color: #fca5a5; }
+    .btn.danger:hover { background: rgba(239,68,68,.32); }
+    .btn.estop-active {
+      background: #dc2626; border-color: #f87171; color: #fff; font-weight: 700;
+      animation: pulse 1.2s infinite;
+    }
+    .btn.xs { padding: 3px 7px; font-size: 11px; border-radius: 5px; }
+    @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.5)} 50%{box-shadow:0 0 0 6px rgba(239,68,68,0)} }
+
+    /* Main Split Body */
+    .body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+
+    /* Left Sidebar: COM Route Manager */
+    .sidebar {
+      width: 330px; min-width: 280px; max-width: 420px;
+      background: var(--panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0;
+    }
+    .sidebar.collapsed { display: none; }
+    .side-section {
+      padding: 10px 12px; border-bottom: 1px solid var(--border);
+    }
+    .side-title {
+      display: flex; align-items: center; justify-content: space-between;
+      font-weight: 600; color: #cbd5e1; margin-bottom: 8px; font-size: 12px;
+      text-transform: uppercase; letter-spacing: .4px;
+    }
+    .sys-ports-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sys-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 8px; border-radius: 6px; font-family: var(--mono); font-size: 12px;
+      background: var(--panel-2); border: 1px solid var(--border); cursor: pointer;
+    }
+    .sys-chip:hover { border-color: var(--accent); }
+    .sys-chip.managed { border-color: rgba(34,197,94,.45); color: #86efac; }
+    .sys-empty { color: var(--muted); font-size: 12px; }
+
+    .route-list {
+      flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .route-card {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .route-card.running { border-left: 3px solid var(--green); }
+    .route-card.reconnecting { border-left: 3px solid var(--yellow); }
+    .route-card.stopped { border-left: 3px solid #64748b; opacity: .88; }
+    .route-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .route-name { font-family: var(--mono); font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+    .route-alias { color: var(--muted); font-family: inherit; font-weight: 400; font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .dot.running { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .dot.reconnecting { background: var(--yellow); }
+    .dot.stopped { background: #64748b; }
+
+    .route-meta { font-size: 11px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; font-family: var(--mono); }
+    .xshell-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: rgba(15,20,27,.7); border: 1px dashed #334155; border-radius: 6px;
+      padding: 4px 8px; font-family: var(--mono); font-size: 11px; color: #93c5fd;
+    }
+    .route-btns { display: flex; flex-wrap: wrap; gap: 5px; }
+    .route-err { font-size: 11px; color: #fca5a5; word-break: break-all; }
+
+    .side-footer {
+      padding: 8px 12px; border-top: 1px solid var(--border);
+      font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 6px;
+    }
+
+    /* Right Workspace: Multi-Port Live Consoles */
+    .workspace {
+      flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .estop-banner {
+      display: none; padding: 7px 14px; background: rgba(220,38,38,.22);
+      border-bottom: 1px solid rgba(239,68,68,.55); color: #fecaca;
+      align-items: center; justify-content: space-between; font-weight: 600;
+    }
+    .estop-banner.show { display: flex; }
+
+    .consoles-grid {
+      flex: 1; min-height: 0; padding: 10px; gap: 10px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      overflow: auto;
+    }
+    .consoles-grid.single-col { grid-template-columns: 1fr; }
+    .consoles-grid.two-col { grid-template-columns: repeat(2, minmax(360px, 1fr)); }
+
+    .empty-state {
+      grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; color: var(--muted); text-align: center; padding: 40px;
+      border: 1px dashed var(--border); border-radius: 10px;
+    }
+
+    .port-pane {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      display: flex; flex-direction: column; min-height: 360px; overflow: hidden;
+    }
+    .pane-head {
+      padding: 8px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .pane-title { display: flex; align-items: center; gap: 7px; font-weight: 700; font-family: var(--mono); }
+    .seg {
+      display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
+    }
+    .seg button {
+      background: transparent; border: none; border-right: 1px solid var(--border);
+      padding: 4px 8px; cursor: pointer; font-size: 11px; color: var(--muted);
+    }
+    .seg button:last-child { border-right: none; }
+    .seg button.active-manual { background: #334155; color: #fff; font-weight: 600; }
+    .seg button.active-readonly { background: rgba(59,130,246,.3); color: #bfdbfe; font-weight: 600; }
+    .seg button.active-takeover { background: rgba(168,85,247,.32); color: #e9d5ff; font-weight: 600; }
+
+    .pane-toolbar {
+      padding: 6px 10px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px;
+      background: rgba(15,20,27,.45);
+    }
+    .pane-toolbar label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; color: #cbd5e1; }
+    .pane-toolbar input[type="text"] {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
+      padding: 3px 7px; width: 130px;
+    }
+    .pane-toolbar select {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px;
+    }
+
+    .log-view {
+      flex: 1; min-height: 180px; overflow-y: auto; padding: 8px 10px;
+      background: #0b0f14; font-family: var(--mono); font-size: 12px; line-height: 1.48;
+      word-break: break-all;
+    }
+    .log-row { display: flex; gap: 7px; padding: 1px 0; border-bottom: 1px solid rgba(255,255,255,.03); }
+    .log-ts { color: #64748b; flex-shrink: 0; font-size: 11px; user-select: none; }
+    .tag {
+      flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 4px;
+      height: 17px; line-height: 17px; user-select: none;
+    }
+    .tag.rx { background: rgba(6,182,212,.18); color: #67e8f9; }
+    .tag.tx_human { background: rgba(34,197,94,.2); color: #86efac; }
+    .tag.tx_ai { background: rgba(168,85,247,.25); color: #d8b4fe; }
+    .tag.sys { background: rgba(234,179,8,.2); color: #fde047; }
+    .log-body { flex: 1; white-space: pre-wrap; }
+    .log-hex { color: #94a3b8; font-size: 11px; display: block; margin-top: 2px; }
+
+    .pane-input {
+      padding: 7px 10px; background: var(--panel-2); border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .input-row { display: flex; gap: 6px; align-items: center; }
+    .input-row input[type="text"] {
+      flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+      padding: 6px 8px; font-family: var(--mono);
+    }
+    .input-row select {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 5px 6px;
+    }
+    .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .ctrl-btns { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.62); display: none;
+      align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 520px; max-width: 100%; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.5);
+    }
+    .modal-head {
+      padding: 12px 16px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px;
+    }
+    .modal-body { padding: 14px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 11px; color: #cbd5e1; font-weight: 600; }
+    .field input, .field select {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 8px; font-size: 12px;
+    }
+    .check-row { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+    .modal-foot {
+      padding: 10px 16px; border-top: 1px solid var(--border); background: var(--panel-2);
+      display: flex; justify-content: flex-end; gap: 8px;
+    }
+    .toast {
+      position: fixed; bottom: 16px; right: 16px; z-index: 200;
+      background: #1e293b; border: 1px solid #475569; color: #f8fafc;
+      padding: 8px 14px; border-radius: 8px; font-size: 12px; display: none;
+      box-shadow: 0 8px 24px rgba(0,0,0,.45);
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span>Serial AI Hub</span>
+      <span class="brand-badge">Xshell + AI 多串口共享</span>
+      <span id="sseStatus" class="sse-pill">实时流连接中...</span>
+    </div>
+    <div class="top-actions">
+      <button class="btn" onclick="toggleSidebar()">☰ COM 路由管理</button>
+      <button class="btn" onclick="refreshAll(true)">↻ 扫描 COM 口</button>
+      <button class="btn primary" onclick="openPortModal(null)">+ 新增 COM 路由</button>
+      <select id="layoutSelect" class="btn" onchange="applyLayout()">
+        <option value="auto">布局：自动分屏</option>
+        <option value="two">布局：双口并排</option>
+        <option value="single">布局：单列全宽</option>
+      </select>
+      <button id="estopBtn" class="btn danger" onclick="toggleEstop()">🛑 全局急停 AI</button>
+    </div>
+  </header>
+
+  <div id="estopBanner" class="estop-banner">
+    <span>⚠ 全局急停已激活：所有端口已拦截 AI 写入与控制操作（Xshell 与本界面人工操作不受影响）</span>
+    <button class="btn xs" onclick="toggleEstop()">解除急停</button>
+  </div>
+
+  <div class="body">
+    <aside id="sidebar" class="sidebar">
+      <div class="side-section">
+        <div class="side-title">
+          <span>本机检测到的物理 COM 口</span>
+          <button class="btn xs" onclick="refreshAll(true)">刷新</button>
+        </div>
+        <div id="sysPortsWrap" class="sys-ports-wrap">
+          <span class="sys-empty">扫描中...</span>
+        </div>
+      </div>
+
+      <div class="side-section" style="padding-bottom:6px; border-bottom:none;">
+        <div class="side-title" style="margin-bottom:0;">
+          <span>已配置的 COM 路由</span>
+          <span id="routeCount" style="color:var(--muted);font-weight:400;">0 个</span>
+        </div>
+      </div>
+
+      <div id="routeList" class="route-list"></div>
+
+      <div class="side-footer">
+        <div style="display:flex; gap:6px;">
+          <button class="btn xs primary" style="flex:1;justify-content:center;" onclick="openPortModal(null)">+ 配置新 COM 口</button>
+          <button class="btn xs" onclick="addDemoSimPorts()" title="无硬件时添加 SIM13/SIM20 体验">⚡ 仿真演示</button>
+        </div>
+        <div id="configPathHint" style="word-break:break-all;">配置自动保存至 config.json</div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div id="consolesGrid" class="consoles-grid"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Add / Edit COM Route Modal -->
+<div id="portModalBackdrop" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="modalTitle">配置 COM 口路由</span>
+      <button class="btn xs" onclick="closePortModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>串口号 (如 COM13 / COM20 / SIM13)</label>
+        <input id="fPort" list="sysPortsDatalist" placeholder="COM13" oninput="onPortInputChange()" />
+        <datalist id="sysPortsDatalist"></datalist>
+      </div>
+      <div class="field">
+        <label>业务别名 (可选，方便人/AI识别)</label>
+        <input id="fAlias" placeholder="例如：主控Linux / MCU从机" />
+      </div>
+      <div class="field">
+        <label>波特率 (Baud Rate)</label>
+        <input id="fBaud" list="baudList" type="number" value="115200" />
+        <datalist id="baudList">
+          <option value="9600"></option><option value="19200"></option><option value="38400"></option>
+          <option value="57600"></option><option value="115200"></option><option value="230400"></option>
+          <option value="460800"></option><option value="921600"></option><option value="1500000"></option>
+        </datalist>
+      </div>
+      <div class="field">
+        <label>Xshell Telnet 端口 (0 = 自动分配)</label>
+        <input id="fTelnetPort" type="number" value="0" placeholder="例如 COM13 -> 10013" />
+      </div>
+      <div class="field">
+        <label>数据位 / 校验位</label>
+        <div style="display:flex;gap:6px;">
+          <select id="fDataBits" style="flex:1;">
+            <option value="8" selected>8 位</option>
+            <option value="7">7 位</option>
+          </select>
+          <select id="fParity" style="flex:1;">
+            <option value="None" selected>None</option>
+            <option value="Even">Even</option>
+            <option value="Odd">Odd</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>停止位 / 流控</label>
+        <div style="display:flex;gap:6px;">
+          <select id="fStopBits" style="flex:1;">
+            <option value="One" selected>1</option>
+            <option value="Two">2</option>
+          </select>
+          <select id="fHandshake" style="flex:1;">
+            <option value="None" selected>无流控</option>
+            <option value="RequestToSend">RTS/CTS</option>
+            <option value="XOnXOff">XOn/XOff</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>初始 AI 权限模式</label>
+        <select id="fMode">
+          <option value="ai_readonly">AI 只读看日志（推荐默认）</option>
+          <option value="ai_takeover">AI 可接管操作（人机协同）</option>
+          <option value="manual">纯人工（屏蔽 AI 写入）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>人工输入优先保护窗 (ms)</label>
+        <input id="fPauseMs" type="number" value="1500" min="0" />
+      </div>
+      <div class="field full" id="simProfileRow" style="display:none;">
+        <label>仿真端口模式 (仅 SIM* 端口生效)</label>
+        <select id="fSimProfile">
+          <option value="shell">shell — 交互式 Linux/RTOS 终端（带回显与 ANSI 颜色）</option>
+          <option value="hex">hex — 二进制 Hex 协议设备（无回显，自动应答 BB 66 帧）</option>
+        </select>
+      </div>
+      <div class="field full" style="gap:6px;margin-top:2px;">
+        <label class="check-row"><input id="fEnabled" type="checkbox" checked /> 保存后立即开启该 COM 口路由（接管串口并启动 Telnet）</label>
+        <label class="check-row"><input id="fAutoReconnect" type="checkbox" checked /> 设备重启或 USB 拔插后自动重连</label>
+        <label class="check-row"><input id="fMirrorAi" type="checkbox" /> 向 Xshell 彩色提示 AI 发出的指令（适合无回显文本串口，Hex 协议建议关闭）</label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closePortModal()">取消</button>
+      <button class="btn primary" onclick="submitPortModal()">保存配置</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const state = {
+  estop: false,
+  configPath: '',
+  systemPorts: [],
+  ports: [],
+  portMap: {},
+  // per-port UI state: { viewMode:'text'|'hex'|'both', paused:false, search:'', sources:{rx:true,tx_human:true,tx_ai:true,sys:true}, sendKind:'text', lineEnding:'crlf', events:[], loaded:false, hidden:false }
+  ui: {}
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const resp = await fetch(path, opts);
+  const data = await resp.json();
+  return { status: resp.status, data };
+}
+
+function ensurePortUi(port) {
+  if (!state.ui[port]) {
+    const p = state.portMap[port];
+    const defaultView = (p && p.sim_profile === 'hex') ? 'hex' : 'text';
+    state.ui[port] = {
+      viewMode: defaultView,
+      paused: false,
+      search: '',
+      sources: { rx: true, tx_human: true, tx_ai: true, sys: true },
+      sendKind: (p && p.sim_profile === 'hex') ? 'hex' : 'text',
+      lineEnding: 'crlf',
+      events: [],
+      loaded: false,
+      hidden: false
+    };
+  }
+  return state.ui[port];
+}
+
+function applySnapshot(snap) {
+  if (!snap) return;
+  state.estop = !!snap.estop;
+  state.configPath = snap.config_path || '';
+  state.systemPorts = snap.system_ports || [];
+  state.ports = snap.ports || [];
+  state.portMap = {};
+  state.ports.forEach(p => { state.portMap[p.port] = p; ensurePortUi(p.port); });
+
+  renderHeader();
+  renderSidebar();
+  renderConsolePanes();
+
+  state.ports.forEach(p => {
+    const u = ensurePortUi(p.port);
+    if (!u.loaded) {
+      u.loaded = true;
+      loadInitialLogs(p.port);
+    }
+  });
+}
+
+async function loadInitialLogs(port) {
+  try {
+    const { data } = await api('GET', '/api/logs?port=' + encodeURIComponent(port) + '&limit=200&format=both');
+    if (data && data.ok && Array.isArray(data.events)) {
+      const u = ensurePortUi(port);
+      const seen = new Set(u.events.map(e => e.seq));
+      const merged = data.events.filter(e => !seen.has(e.seq)).concat(u.events);
+      merged.sort((a, b) => a.seq - b.seq);
+      u.events = merged.slice(-1000);
+      renderLogList(port);
+    }
+  } catch (e) {}
+}
+
+function appendEvent(ev) {
+  if (!ev || !ev.port) return;
+  const u = ensurePortUi(ev.port);
+  if (u.events.length > 0 && u.events[u.events.length - 1].seq >= ev.seq) {
+    if (u.events.some(e => e.seq === ev.seq)) return;
+  }
+  u.events.push(ev);
+  if (u.events.length > 1200) u.events.splice(0, u.events.length - 1000);
+  renderSingleLogAppend(ev.port, ev);
+}
+
+function renderHeader() {
+  const btn = document.getElementById('estopBtn');
+  const banner = document.getElementById('estopBanner');
+  if (state.estop) {
+    btn.className = 'btn estop-active';
+    btn.textContent = '🛑 急停生效中（点击解除）';
+    banner.classList.add('show');
+  } else {
+    btn.className = 'btn danger';
+    btn.textContent = '🛑 全局急停 AI';
+    banner.classList.remove('show');
+  }
+}
+
+function renderSidebar() {
+  const sysWrap = document.getElementById('sysPortsWrap');
+  const dl = document.getElementById('sysPortsDatalist');
+  dl.innerHTML = '';
+  if (state.systemPorts.length === 0) {
+    sysWrap.innerHTML = '<span class="sys-empty">当前未检测到物理 COM 口（可手填 COM13 或点击下方“仿真演示”）</span>';
+  } else {
+    sysWrap.innerHTML = '';
+    state.systemPorts.forEach(sp => {
+      const opt = document.createElement('option');
+      opt.value = sp;
+      dl.appendChild(opt);
+
+      const managed = !!state.portMap[sp];
+      const chip = document.createElement('div');
+      chip.className = 'sys-chip' + (managed ? ' managed' : '');
+      chip.title = managed ? '已加入路由列表，点击编辑配置' : '点击将该 COM 口加入路由';
+      chip.innerHTML = `<span>${escHtml(sp)}</span><span style="font-size:10px;opacity:.8;">${managed ? '已纳管' : '+路由'}</span>`;
+      chip.onclick = () => {
+        if (managed) openPortModal(state.portMap[sp]);
+        else openPortModal({ port: sp });
+      };
+      sysWrap.appendChild(chip);
+    });
+  }
+
+  document.getElementById('routeCount').textContent = state.ports.length + ' 个';
+  if (state.configPath) {
+    document.getElementById('configPathHint').textContent = '配置自动保存：' + state.configPath;
+  }
+
+  const list = document.getElementById('routeList');
+  if (state.ports.length === 0) {
+    list.innerHTML = '<div class="sys-empty" style="padding:12px 4px;">尚未配置任何 COM 口路由。请点击上方物理 COM 口或“+ 配置新 COM 口”。</div>';
+    return;
+  }
+
+  list.innerHTML = state.ports.map(p => {
+    const st = p.state || (p.running ? (p.connected ? 'running' : 'reconnecting') : 'stopped');
+    const stLabel = st === 'running' ? '运行中' : (st === 'reconnecting' ? '重连中' : '已关闭(COM已释放)');
+    const modeLabel = p.mode === 'ai_takeover' ? 'AI接管' : (p.mode === 'manual' ? '纯人工' : 'AI只读');
+    const u = ensurePortUi(p.port);
+    return `
+      <div class="route-card ${st}">
+        <div class="route-head">
+          <div class="route-name">
+            <span class="dot ${st}"></span>
+            <span>${escHtml(p.port)}</span>
+            ${p.alias ? `<span class="route-alias">(${escHtml(p.alias)})</span>` : ''}
+          </div>
+          <span style="font-size:11px;color:${st==='running'?'#86efac':(st==='reconnecting'?'#fde047':'#94a3b8')}">${stLabel}</span>
+        </div>
+        <div class="route-meta">
+          <span>${p.baud_rate} ${p.data_bits}${p.parity[0]}${p.stop_bits==='Two'?'2':'1'}</span>
+          <span>模式:${modeLabel}</span>
+          <span>Xshell:${p.telnet_clients || 0}</span>
+        </div>
+        <div class="xshell-row">
+          <span>${escHtml(p.xshell_hint || '未启用Telnet')}</span>
+          <button class="btn xs" onclick="copyText('${escJs(p.telnet_host + ':' + p.telnet_port)}', '已复制 Xshell 地址 ${escJs(p.telnet_host + ':' + p.telnet_port)}')">复制</button>
+        </div>
+        ${p.last_error && st !== 'running' ? `<div class="route-err">${escHtml(p.last_error)}</div>` : ''}
+        <div class="route-btns">
+          ${p.running
+            ? `<button class="btn xs warn" onclick="portAction('${escJs(p.port)}','stop')">■ 关闭路由</button>`
+            : `<button class="btn xs success" onclick="portAction('${escJs(p.port)}','start')">▶ 开启路由</button>`}
+          <button class="btn xs" onclick="portAction('${escJs(p.port)}','restart')">↻ 重新开启</button>
+          <button class="btn xs" onclick="openPortModalByName('${escJs(p.port)}')">⚙ 编辑</button>
+          <button class="btn xs" onclick="togglePaneVisibility('${escJs(p.port)}')">${u.hidden ? '👁 显示面板' : '隐藏面板'}</button>
+          <button class="btn xs danger" onclick="deletePort('${escJs(p.port)}')">✕ 删除</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderConsolePanes() {
+  const grid = document.getElementById('consolesGrid');
+  const visiblePorts = state.ports.filter(p => !ensurePortUi(p.port).hidden);
+
+  if (visiblePorts.length === 0) {
+    grid.innerHTML = `
+      <div class="empty-state">
+        <div style="font-size:16px;font-weight:700;color:var(--text);">还没有开启中的串口面板</div>
+        <div>在左侧选择电脑上的 <b>COM13 / COM20</b> 添加路由，或先点下面按钮加载仿真口体验 Xshell + AI 协同。</div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn primary" onclick="openPortModal(null)">+ 添加 COM 路由</button>
+          <button class="btn" onclick="addDemoSimPorts()">⚡ 添加 SIM13 + SIM20 演示口</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Remove panes no longer visible
+  const visibleSet = new Set(visiblePorts.map(p => p.port));
+  Array.from(grid.children).forEach(ch => {
+    const pName = ch.getAttribute('data-port');
+    if (!pName || !visibleSet.has(pName)) ch.remove();
+  });
+
+  visiblePorts.forEach(p => {
+    let pane = grid.querySelector('[data-port="' + CSS.escape(p.port) + '"]');
+    if (!pane) {
+      pane = createPortPaneEl(p);
+      grid.appendChild(pane);
+      renderLogList(p.port);
+    }
+    updatePortPaneHeader(pane, p);
+  });
+}
+
+function createPortPaneEl(p) {
+  const u = ensurePortUi(p.port);
+  const pane = document.createElement('section');
+  pane.className = 'port-pane';
+  pane.setAttribute('data-port', p.port);
+  pane.innerHTML = `
+    <div class="pane-head">
+      <div class="pane-title">
+        <span class="dot" data-role="dot"></span>
+        <span data-role="title"></span>
+        <span data-role="xshell" class="brand-badge" style="cursor:pointer;" title="点击复制 Xshell TELNET 地址"></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <div class="seg" data-role="modeSeg">
+          <button data-mode="manual" onclick="setPortMode('${escJs(p.port)}','manual')">纯人工</button>
+          <button data-mode="ai_readonly" onclick="setPortMode('${escJs(p.port)}','ai_readonly')">AI只读</button>
+          <button data-mode="ai_takeover" onclick="setPortMode('${escJs(p.port)}','ai_takeover')">AI接管</button>
+        </div>
+        <button class="btn xs" data-role="toggleBtn"></button>
+        <button class="btn xs" onclick="portAction('${escJs(p.port)}','restart')" title="重新开启该 COM 口路由">↻</button>
+      </div>
+    </div>
+    <div class="pane-toolbar">
+      <select onchange="setViewMode('${escJs(p.port)}', this.value)">
+        <option value="text" ${u.viewMode==='text'?'selected':''}>视图: 文本</option>
+        <option value="hex" ${u.viewMode==='hex'?'selected':''}>视图: Hex</option>
+        <option value="both" ${u.viewMode==='both'?'selected':''}>视图: 文本+Hex</option>
+      </select>
+      <label><input type="checkbox" ${u.sources.rx?'checked':''} onchange="toggleSource('${escJs(p.port)}','rx',this.checked)"/> RX</label>
+      <label><input type="checkbox" ${u.sources.tx_human?'checked':''} onchange="toggleSource('${escJs(p.port)}','tx_human',this.checked)"/> TX-人</label>
+      <label><input type="checkbox" ${u.sources.tx_ai?'checked':''} onchange="toggleSource('${escJs(p.port)}','tx_ai',this.checked)"/> TX-AI</label>
+      <label><input type="checkbox" ${u.sources.sys?'checked':''} onchange="toggleSource('${escJs(p.port)}','sys',this.checked)"/> SYS</label>
+      <input type="text" placeholder="过滤关键字..." oninput="setSearch('${escJs(p.port)}', this.value)" />
+      <label title="在无回显设备上，将 AI 发送的命令彩色提示到 Xshell">
+        <input type="checkbox" data-role="mirrorChk" onchange="toggleMirrorAi('${escJs(p.port)}', this.checked)" /> Xshell提示AI
+      </label>
+      <button class="btn xs" data-role="pauseBtn" onclick="togglePause('${escJs(p.port)}')">暂停滚屏</button>
+      <button class="btn xs" onclick="clearLogs('${escJs(p.port)}')">清屏</button>
+    </div>
+    <div class="log-view" data-role="logView"></div>
+    <div class="pane-input">
+      <div class="input-row">
+        <select data-role="sendKind" onchange="setSendKind('${escJs(p.port)}', this.value)">
+          <option value="text" ${u.sendKind==='text'?'selected':''}>文本</option>
+          <option value="hex" ${u.sendKind==='hex'?'selected':''}>Hex</option>
+        </select>
+        <input type="text" data-role="sendInput" placeholder="输入命令或 Hex（如 AA 55 01 02），按 Enter 发送..." onkeydown="if(event.key==='Enter') sendHuman('${escJs(p.port)}')" />
+        <select data-role="lineEnding" onchange="setLineEnding('${escJs(p.port)}', this.value)">
+          <option value="crlf" selected>\\r\\n</option>
+          <option value="cr">\\r</option>
+          <option value="lf">\\n</option>
+          <option value="none">无换行</option>
+        </select>
+        <button class="btn primary" onclick="sendHuman('${escJs(p.port)}')">发送</button>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-btns">
+          <button class="btn xs" onclick="sendCtrlKey('${escJs(p.port)}','ctrl_c')">Ctrl+C</button>
+          <button class="btn xs" onclick="sendCtrlKey('${escJs(p.port)}','ctrl_d')">Ctrl+D</button>
+          <button class="btn xs" onclick="sendCtrlKey('${escJs(p.port)}','break')">Break</button>
+          <button class="btn xs" data-role="dtrBtn" onclick="toggleLine('${escJs(p.port)}','dtr')">DTR:0</button>
+          <button class="btn xs" data-role="rtsBtn" onclick="toggleLine('${escJs(p.port)}','rts')">RTS:0</button>
+        </div>
+        <div data-role="counters" style="font-family:var(--mono);">RX:0 | 人:0 | AI:0</div>
+      </div>
+    </div>
+  `;
+  return pane;
+}
+
+function updatePortPaneHeader(pane, p) {
+  const st = p.state || (p.running ? (p.connected ? 'running' : 'reconnecting') : 'stopped');
+  pane.querySelector('[data-role="dot"]').className = 'dot ' + st;
+  pane.querySelector('[data-role="title"]').textContent = p.port + (p.alias ? (' · ' + p.alias) : '') + ' (' + p.baud_rate + ')';
+  const xEl = pane.querySelector('[data-role="xshell"]');
+  xEl.textContent = (p.xshell_hint || '无Telnet') + ' (' + (p.telnet_clients || 0) + ')';
+  xEl.onclick = () => copyText(p.telnet_host + ':' + p.telnet_port, '已复制 Xshell 地址 ' + p.telnet_host + ':' + p.telnet_port);
+
+  pane.querySelectorAll('[data-role="modeSeg"] button').forEach(b => {
+    const m = b.getAttribute('data-mode');
+    b.className = '';
+    if (m === p.mode) {
+      b.className = m === 'manual' ? 'active-manual' : (m === 'ai_takeover' ? 'active-takeover' : 'active-readonly');
+    }
+  });
+
+  const tBtn = pane.querySelector('[data-role="toggleBtn"]');
+  if (p.running) {
+    tBtn.className = 'btn xs warn';
+    tBtn.textContent = '■ 关闭';
+    tBtn.onclick = () => portAction(p.port, 'stop');
+  } else {
+    tBtn.className = 'btn xs success';
+    tBtn.textContent = '▶ 开启';
+    tBtn.onclick = () => portAction(p.port, 'start');
+  }
+
+  pane.querySelector('[data-role="mirrorChk"]').checked = !!p.mirror_ai_tx_to_telnet;
+  pane.querySelector('[data-role="dtrBtn"]').textContent = 'DTR:' + (p.dtr ? '1' : '0');
+  pane.querySelector('[data-role="rtsBtn"]').textContent = 'RTS:' + (p.rts ? '1' : '0');
+  pane.querySelector('[data-role="counters"]').textContent = `RX:${p.rx_bytes||0}B | 人:${p.tx_human_bytes||0}B | AI:${p.tx_ai_bytes||0}B`;
+}
+
+function eventMatchesFilter(ev, u) {
+  if (!u.sources[ev.source]) return false;
+  if (u.search) {
+    const q = u.search.toLowerCase();
+    const t = (ev.text || '').toLowerCase();
+    const h = (ev.hex || '').toLowerCase();
+    if (!t.includes(q) && !h.includes(q)) return false;
+  }
+  return true;
+}
+
+function buildLogRowEl(ev, u) {
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  const ts = (ev.ts_iso || '').slice(11) || '';
+  const tagLabel = ev.source === 'rx' ? 'RX' : (ev.source === 'tx_human' ? 'TX-人' : (ev.source === 'tx_ai' ? 'TX-AI' : 'SYS'));
+
+  let contentHtml = '';
+  if (ev.source === 'sys') {
+    contentHtml = `<span style="color:#fde047;">${escHtml(ev.text || '')}</span>`;
+  } else if (u.viewMode === 'hex') {
+    contentHtml = `<span style="color:#cbd5e1;">${escHtml(ev.hex || '')}</span>`;
+  } else if (u.viewMode === 'both') {
+    contentHtml = `<span>${ansiToHtml(ev.text || '')}</span><span class="log-hex">HEX: ${escHtml(ev.hex || '')}</span>`;
+  } else {
+    contentHtml = ansiToHtml(ev.text || '');
+  }
+
+  row.innerHTML = `<span class="log-ts">${escHtml(ts)}</span><span class="tag ${escHtml(ev.source)}">${tagLabel}</span><span class="log-body">${contentHtml}</span>`;
+  return row;
+}
+
+function renderLogList(port) {
+  const pane = document.querySelector('.port-pane[data-port="' + CSS.escape(port) + '"]');
+  if (!pane) return;
+  const view = pane.querySelector('[data-role="logView"]');
+  const u = ensurePortUi(port);
+  view.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  u.events.forEach(ev => {
+    if (eventMatchesFilter(ev, u)) frag.appendChild(buildLogRowEl(ev, u));
+  });
+  view.appendChild(frag);
+  if (!u.paused) view.scrollTop = view.scrollHeight;
+}
+
+function renderSingleLogAppend(port, ev) {
+  const pane = document.querySelector('.port-pane[data-port="' + CSS.escape(port) + '"]');
+  if (!pane) return;
+  const u = ensurePortUi(port);
+  if (!eventMatchesFilter(ev, u)) return;
+  const view = pane.querySelector('[data-role="logView"]');
+  view.appendChild(buildLogRowEl(ev, u));
+  while (view.children.length > 1000) view.removeChild(view.firstChild);
+  if (!u.paused) view.scrollTop = view.scrollHeight;
+}
+
+// Basic ANSI color renderer
+const ANSI_COLORS = {
+  30:'#64748b',31:'#f87171',32:'#4ade80',33:'#facc15',34:'#60a5fa',35:'#c084fc',36:'#22d3ee',37:'#e2e8f0',
+  90:'#94a3b8',91:'#fca5a5',92:'#86efac',93:'#fde047',94:'#93c5fd',95:'#e9d5ff',96:'#67e8f9',97:'#ffffff'
+};
+function ansiToHtml(raw) {
+  const parts = String(raw).split(/(\x1b\[[0-9;]*m)/g);
+  let color = null;
+  let out = '';
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const m = /^\x1b\[([0-9;]*)m$/.exec(p);
+    if (m) {
+      const codes = m[1].split(';').map(x => parseInt(x || '0', 10));
+      for (const c of codes) {
+        if (c === 0) color = null;
+        else if (ANSI_COLORS[c]) color = ANSI_COLORS[c];
+      }
+    } else if (p) {
+      const safe = escHtml(p);
+      out += color ? `<span style="color:${color}">${safe}</span>` : safe;
+    }
+  }
+  return out;
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function escJs(s) {
+  return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+}
+
+// Actions
+async function refreshAll(toast) {
+  const { data } = await api('GET', '/api/ports');
+  if (data && data.ok) {
+    applySnapshot(data);
+    if (toast) showToast('已刷新，检测到 ' + (data.system_ports || []).length + ' 个物理 COM 口');
+  }
+}
+
+async function portAction(port, action) {
+  const { data } = await api('POST', '/api/ports/' + encodeURIComponent(port) + '/' + action, {});
+  if (data && data.ok) {
+    const label = action === 'start' ? '已开启路由' : (action === 'stop' ? '已关闭路由并释放串口' : '已重新开启路由');
+    showToast(port + ' ' + label);
+    refreshAll(false);
+  } else {
+    showToast('操作失败：' + (data && data.error ? data.error : '未知错误'));
+  }
+}
+
+async function deletePort(port) {
+  if (!confirm('确认删除 ' + port + ' 的路由配置吗？（同时释放串口并更新 config.json）')) return;
+  const { data } = await api('DELETE', '/api/ports/' + encodeURIComponent(port));
+  if (data && data.ok) {
+    delete state.ui[port];
+    showToast('已删除 ' + port);
+    refreshAll(false);
+  }
+}
+
+async function setPortMode(port, mode) {
+  const { data } = await api('POST', '/api/ports/' + encodeURIComponent(port) + '/mode', { mode, origin: 'web' });
+  if (data && data.ok) showToast(port + ' 模式已切换为 ' + mode);
+}
+
+async function toggleMirrorAi(port, checked) {
+  await api('POST', '/api/ports/' + encodeURIComponent(port) + '/mode', { mirror_ai_tx_to_telnet: checked });
+  showToast(port + (checked ? ' 已开启 Xshell 提示 AI 指令' : ' 已关闭 Xshell 提示 AI 指令'));
+}
+
+async function toggleEstop() {
+  const next = !state.estop;
+  const { data } = await api('POST', '/api/estop', { active: next, reason: next ? 'Triggered from Web UI' : '' });
+  if (data && data.ok) showToast(next ? '全局急停已激活' : '已解除全局急停');
+}
+
+async function sendHuman(port) {
+  const pane = document.querySelector('.port-pane[data-port="' + CSS.escape(port) + '"]');
+  if (!pane) return;
+  const input = pane.querySelector('[data-role="sendInput"]');
+  const val = input.value;
+  if (!val) return;
+  const u = ensurePortUi(port);
+  const body = { actor: 'human', origin: 'web' };
+  if (u.sendKind === 'hex') body.hex = val;
+  else { body.text = val; body.line_ending = u.lineEnding; }
+  const { data } = await api('POST', '/api/ports/' + encodeURIComponent(port) + '/send', body);
+  if (data && data.ok) {
+    input.value = '';
+  } else {
+    showToast('发送失败：' + (data && data.error ? data.error : '未知错误'));
+  }
+}
+
+async function sendCtrlKey(port, key) {
+  const { data } = await api('POST', '/api/ports/' + encodeURIComponent(port) + '/send', { actor: 'human', origin: 'web', control_key: key });
+  if (!data || !data.ok) showToast('发送失败：' + (data && data.error ? data.error : ''));
+}
+
+async function toggleLine(port, which) {
+  const p = state.portMap[port];
+  if (!p) return;
+  const body = { actor: 'human', origin: 'web' };
+  body[which] = !p[which];
+  const { data } = await api('POST', '/api/ports/' + encodeURIComponent(port) + '/control', body);
+  if (!data || !data.ok) showToast('控制失败：' + (data && data.error ? data.error : ''));
+}
+
+function setViewMode(port, m) { ensurePortUi(port).viewMode = m; renderLogList(port); }
+function setSendKind(port, k) { ensurePortUi(port).sendKind = k; }
+function setLineEnding(port, le) { ensurePortUi(port).lineEnding = le; }
+function toggleSource(port, src, val) { ensurePortUi(port).sources[src] = val; renderLogList(port); }
+function setSearch(port, q) { ensurePortUi(port).search = q; renderLogList(port); }
+function clearLogs(port) { ensurePortUi(port).events = []; renderLogList(port); }
+function togglePause(port) {
+  const u = ensurePortUi(port);
+  u.paused = !u.paused;
+  const pane = document.querySelector('.port-pane[data-port="' + CSS.escape(port) + '"]');
+  if (pane) pane.querySelector('[data-role="pauseBtn"]').textContent = u.paused ? '恢复滚屏' : '暂停滚屏';
+  if (!u.paused) renderLogList(port);
+}
+function togglePaneVisibility(port) {
+  const u = ensurePortUi(port);
+  u.hidden = !u.hidden;
+  renderSidebar();
+  renderConsolePanes();
+}
+function toggleSidebar() { document.getElementById('sidebar').classList.toggle('collapsed'); }
+function applyLayout() {
+  const v = document.getElementById('layoutSelect').value;
+  const grid = document.getElementById('consolesGrid');
+  grid.classList.remove('single-col', 'two-col');
+  if (v === 'single') grid.classList.add('single-col');
+  else if (v === 'two') grid.classList.add('two-col');
+}
+
+function copyText(text, msg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(msg || ('已复制 ' + text))).catch(() => fallbackCopy(text, msg));
+  } else fallbackCopy(text, msg);
+}
+function fallbackCopy(text, msg) {
+  const ta = document.createElement('textarea');
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); showToast(msg || ('已复制 ' + text)); } catch (e) {}
+  ta.remove();
+}
+
+// Modal
+function openPortModalByName(port) { openPortModal(state.portMap[port] || { port }); }
+function openPortModal(p) {
+  const isEdit = !!(p && p.port && state.portMap[p.port]);
+  document.getElementById('modalTitle').textContent = isEdit ? ('编辑 COM 路由：' + p.port) : '新增 COM 口路由';
+  document.getElementById('fPort').value = (p && p.port) ? p.port : '';
+  document.getElementById('fAlias').value = (p && p.alias) ? p.alias : '';
+  document.getElementById('fBaud').value = (p && p.baud_rate) ? p.baud_rate : 115200;
+  document.getElementById('fTelnetPort').value = (p && p.telnet_port) ? p.telnet_port : 0;
+  document.getElementById('fDataBits').value = (p && p.data_bits) ? String(p.data_bits) : '8';
+  document.getElementById('fParity').value = (p && p.parity) ? p.parity : 'None';
+  document.getElementById('fStopBits').value = (p && p.stop_bits) ? p.stop_bits : 'One';
+  document.getElementById('fHandshake').value = (p && p.handshake) ? p.handshake : 'None';
+  document.getElementById('fMode').value = (p && p.mode) ? p.mode : 'ai_readonly';
+  document.getElementById('fPauseMs').value = (p && p.human_priority_pause_ms !== undefined) ? p.human_priority_pause_ms : 1500;
+  document.getElementById('fSimProfile').value = (p && p.sim_profile) ? p.sim_profile : 'shell';
+  document.getElementById('fEnabled').checked = (p && p.enabled !== undefined) ? !!p.enabled : true;
+  document.getElementById('fAutoReconnect').checked = (p && p.auto_reconnect !== undefined) ? !!p.auto_reconnect : true;
+  document.getElementById('fMirrorAi').checked = !!(p && p.mirror_ai_tx_to_telnet);
+  onPortInputChange();
+  document.getElementById('portModalBackdrop').classList.add('open');
+}
+function closePortModal() { document.getElementById('portModalBackdrop').classList.remove('open'); }
+function onPortInputChange() {
+  const v = (document.getElementById('fPort').value || '').trim().toUpperCase();
+  document.getElementById('simProfileRow').style.display = v.startsWith('SIM') ? 'flex' : 'none';
+}
+async function submitPortModal() {
+  const port = (document.getElementById('fPort').value || '').trim().toUpperCase();
+  if (!port) { showToast('请输入串口号（如 COM13）'); return; }
+  const payload = {
+    port,
+    alias: document.getElementById('fAlias').value.trim(),
+    baud_rate: parseInt(document.getElementById('fBaud').value, 10) || 115200,
+    telnet_port: parseInt(document.getElementById('fTelnetPort').value, 10) || 0,
+    data_bits: parseInt(document.getElementById('fDataBits').value, 10) || 8,
+    parity: document.getElementById('fParity').value,
+    stop_bits: document.getElementById('fStopBits').value,
+    handshake: document.getElementById('fHandshake').value,
+    mode: document.getElementById('fMode').value,
+    human_priority_pause_ms: parseInt(document.getElementById('fPauseMs').value, 10) || 0,
+    sim_profile: document.getElementById('fSimProfile').value,
+    enabled: document.getElementById('fEnabled').checked,
+    auto_reconnect: document.getElementById('fAutoReconnect').checked,
+    mirror_ai_tx_to_telnet: document.getElementById('fMirrorAi').checked
+  };
+  const { data } = await api('POST', '/api/ports', payload);
+  if (data && data.ok) {
+    closePortModal();
+    showToast('已保存 ' + port + ' 配置并更新 config.json');
+    refreshAll(false);
+  } else {
+    showToast('保存失败：' + (data && data.error ? data.error : '未知错误'));
+  }
+}
+
+async function addDemoSimPorts() {
+  await api('POST', '/api/ports', { port: 'SIM13', alias: '仿真Linux终端', baud_rate: 115200, telnet_port: 10013, mode: 'ai_takeover', sim_profile: 'shell', enabled: true });
+  await api('POST', '/api/ports', { port: 'SIM20', alias: '仿真Hex协议板', baud_rate: 115200, telnet_port: 10020, mode: 'ai_readonly', sim_profile: 'hex', enabled: true });
+  showToast('已添加 SIM13 (10013) 和 SIM20 (10020) 演示口');
+  refreshAll(false);
+}
+
+// SSE Live Stream
+function connectSse() {
+  const pill = document.getElementById('sseStatus');
+  const es = new EventSource('/api/events');
+  es.onopen = () => {
+    pill.textContent = '实时流已连接';
+    pill.classList.remove('off');
+  };
+  es.addEventListener('state', e => {
+    try { applySnapshot(JSON.parse(e.data)); } catch (err) {}
+  });
+  es.addEventListener('event', e => {
+    try { appendEvent(JSON.parse(e.data)); } catch (err) {}
+  });
+  es.onerror = () => {
+    pill.textContent = '实时流重连中...';
+    pill.classList.add('off');
+  };
+}
+
+refreshAll(false);
+connectSse();
+</script>
+</body>
+</html>

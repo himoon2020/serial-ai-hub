@@ -1,0 +1,40 @@
+{
+  "http_host": "127.0.0.1",
+  "http_port": 18080,
+  "telnet_host": "127.0.0.1",
+  "log_dir": "logs",
+  "max_ring_events_per_port": 4000,
+  "max_global_ring_events": 8000,
+  "ports": [
+    {
+      "port": "COM13",
+      "alias": "主控串口",
+      "baud_rate": 115200,
+      "data_bits": 8,
+      "parity": "None",
+      "stop_bits": "One",
+      "handshake": "None",
+      "telnet_port": 10013,
+      "mode": "ai_readonly",
+      "mirror_ai_tx_to_telnet": false,
+      "human_priority_pause_ms": 1500,
+      "auto_reconnect": true,
+      "enabled": true
+    },
+    {
+      "port": "COM20",
+      "alias": "从机/辅助串口",
+      "baud_rate": 115200,
+      "data_bits": 8,
+      "parity": "None",
+      "stop_bits": "One",
+      "handshake": "None",
+      "telnet_port": 10020,
+      "mode": "ai_readonly",
+      "mirror_ai_tx_to_telnet": false,
+      "human_priority_pause_ms": 1500,
+      "auto_reconnect": true,
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Build artifacts & runtime files
+bin/
+logs/
+config.json
+*.user
+*.suo
+.vs/
+.vscode/
+Thumbs.db
+.DS_Store
